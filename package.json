@@ -1,0 +1,61 @@
+{
+  "name": "dsh-quick-translate",
+  "version": "0.5.0",
+  "description": "快速翻译 · DeepSeek Harness 插件：英译中 / 中译英，内置 Bing 与浏览器 AI 免费翻译，支持截图翻译、划词悬浮按钮翻译、取词翻译、窗口颜色自定义；流式输出，纸本 / 色场两套界面风格，可把译文做成分享卡片。",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh",
+    "translate",
+    "translation",
+    "chinese",
+    "english",
+    "screenshot-translate",
+    "ocr",
+    "youdao"
+  ],
+  "author": "Erek",
+  "contributors": [
+    "changtianfeiyun"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/changtianfeiyun/dsh-quick-translate#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/changtianfeiyun/dsh-quick-translate.git"
+  },
+  "bugs": {
+    "url": "https://github.com/changtianfeiyun/dsh-quick-translate/issues"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "docs/screenshots/*.png",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  }
+}
