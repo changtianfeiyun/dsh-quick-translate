@@ -26,6 +26,7 @@
   - **微软 Bing 翻译（免费）**：调用 Bing 公开翻译接口，无需 Key。
   - **浏览器 AI 翻译（本地）**：调用 Chromium / Edge 内置 `LanguageDetector` + `Translator` API，本地模型翻译；首次使用自动下载语言包并显示进度，下载受阻或超时自动回退到 Bing。
 - **流式输出**：译文边生成边显示；可按 Esc 随时中止。
+- **双通道模型设置与固定模型**：在插件详情页「模型通道设置」里分别指定常规翻译模型和图片识别模型，点「保存设置」显式保存并落盘（重启 DSH 后仍生效），还可调整「截图优先本机 OCR」。设好常规翻译模型后，翻译窗口的模型下拉会自动隐藏，底部只显示当前固定模型名称，避免误切换。
 - **两套界面风格**：「纸本」手账质感与「色场」简洁色面，右上角随时切换；色场支持跟随 DSH 明暗或手动选浅色 / 深色。
 - **历史与分享**：完成的翻译自动存入本机历史（最多 100 条，可搜索、回看、删除）；可把原文与译文生成竖版分享图片。
 
@@ -35,7 +36,7 @@
 
 插件以 `.tgz` 包发布在 [GitHub Releases](https://github.com/changtianfeiyun/dsh-quick-translate/releases)。
 
-1. 从 Releases 下载最新的 `dsh-quick-translate-0.5.0.tgz`。
+1. 从 Releases 下载最新的 `dsh-quick-translate-0.5.1.tgz`。
 2. 打开 DSH「设置 › 插件 › 添加插件」，选择安装第三方插件 / 本地安装，将包路径或仓库地址填为下载的 `.tgz` 完整路径，或直接填写仓库地址：
 
    ```text
@@ -93,6 +94,7 @@ This edition brings the three tools people expect from Youdao into DSH — **scr
   - **Microsoft Bing Translate (free)** — calls Bing's public translation endpoint; no key needed.
   - **Browser AI Translate (local)** — uses Chromium / Edge built-in `LanguageDetector` + `Translator` APIs. The first run downloads the language pack with visible progress; if download fails or times out it automatically falls back to Bing.
 - **Streaming output** — the translation appears as it is generated; press Esc to stop.
+- **Dual-channel model settings & pinned model** — pick separate models for text translation and image recognition on the plugin's settings page, then click **Save settings** to persist them across restarts; screenshot OCR-first is also configurable. Once a text translation model is pinned, the in-panel model picker is hidden and the footer shows the pinned model name only.
 - **Two skins** — *Paper* (notebook feel) and *Field* (clean color surface), switchable in the top-right corner. Field follows DSH light/dark mode or can be forced to light or dark.
 - **History & sharing** — completed translations are saved locally (up to 100 entries; search, revisit, delete). *Share image* renders the source and translation into a vertical card you can save as PNG.
 
@@ -102,7 +104,7 @@ This edition brings the three tools people expect from Youdao into DSH — **scr
 
 The plugin is distributed as a `.tgz` package on [GitHub Releases](https://github.com/changtianfeiyun/dsh-quick-translate/releases).
 
-1. Download the latest `dsh-quick-translate-0.5.0.tgz` from Releases.
+1. Download the latest `dsh-quick-translate-0.5.1.tgz` from Releases.
 2. Open DSH *Settings › Plugins › Add plugin* and choose to install a third-party / local package. Enter the full path to the downloaded `.tgz`, or use the repository address directly:
 
    ```text

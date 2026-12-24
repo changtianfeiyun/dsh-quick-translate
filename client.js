@@ -519,6 +519,7 @@ window.__ModuleLoader__.load({
 .qt-bar[data-state="streaming"]::after{content:"";position:absolute;top:0;bottom:0;left:0;width:38%;background:repeating-linear-gradient(90deg,currentColor 0 2px,transparent 2px 6px);opacity:.85;animation:qt-feed 1.6s linear infinite}
 @keyframes qt-feed{from{left:-38%}to{left:100%}}
 .qt-vfoot{display:flex;align-items:center;gap:12px;flex:none}
+.qt-sig{font-size:12px;color:var(--qt-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px}
 .qt-link{font-family:var(--qt-mono);font-size:12px;letter-spacing:.02em;white-space:nowrap;padding:6px 0;opacity:.9}
 .qt-link:hover:not(:disabled){opacity:1;text-decoration:underline;text-underline-offset:3px}
 .qt-link:disabled{opacity:.35}
@@ -717,6 +718,7 @@ window.__ModuleLoader__.load({
 .qt-fwait span{font-size:13px;color:var(--qt-f-on2)}
 .qt-ffoot{position:relative;display:flex;align-items:center;gap:8px;height:48px;flex:none;min-width:0}
 .qt-fcount{font-size:12.5px;color:var(--qt-f-mute);margin-right:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+.qt-fmodel{font-size:12px;color:var(--qt-f-on2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:260px;padding:4px 10px;border-radius:8px;background:var(--qt-f-l2)}
 .qt-fclear{height:40px;padding:0 16px;border-radius:12px;font-size:13.5px;color:var(--qt-f-mute);white-space:nowrap}
 .qt-fclear:hover:not(:disabled){background:var(--qt-f-l2);color:var(--qt-f-ink)}
 .qt-fclear:disabled{opacity:.4}
@@ -856,6 +858,7 @@ window.__ModuleLoader__.load({
 .qt-fcomp.is-narrow .qt-fwm{font-size:340px;right:-40px;bottom:-96px}
 .qt-fcomp.is-narrow .qt-fstats{gap:14px;padding-bottom:10px}
 .qt-fcomp.is-narrow .qt-ffoot{height:44px;gap:4px}
+.qt-fcomp.is-narrow .qt-fmodel{max-width:170px;font-size:11.5px}
 .qt-fcomp.is-narrow .qt-fclear{padding:0 14px}
 .qt-fcomp.is-narrow .qt-fgo{padding-left:18px;gap:10px}
 .qt-fcomp.is-narrow .qt-fpick-btn{padding:0 12px;gap:6px;font-size:13px}
@@ -3062,6 +3065,7 @@ window.__ModuleLoader__.load({
       const [models, setModels] = useState(null)
       const [skipped, setSkipped] = useState(0)
       const [defaultRoute, setDefaultRoute] = useState(null)
+      const [channels, setChannels] = useState(null)
       const [modelKeyState, setModelKeyState] = useState(typeof prefs.modelKey === 'string' ? prefs.modelKey : '')
       const [modelsLoading, setModelsLoading] = useState(false)
       const [modelsError, setModelsError] = useState('')
@@ -3236,6 +3240,7 @@ window.__ModuleLoader__.load({
             const payload = await fetchModels(refresh)
             const list = Array.isArray(payload.models) ? payload.models : []
             setModels(list)
+            setChannels(payload.channels || null)
             setSkipped(Array.isArray(payload.skipped) ? payload.skipped.length : 0)
             setDefaultRoute(payload.default && payload.default.provider && payload.default.model ? payload.default : null)
             // 上次选的模型已经被用户从 DSH 里删掉 → 退回跟随默认
@@ -3259,13 +3264,23 @@ window.__ModuleLoader__.load({
 
       const list = models ?? EMPTY_LIST
       const groups = useMemo(() => groupModels(list), [list])
+      // 后台设置里固定了常规翻译模型时，翻译窗口不再提供模型选择
+      const settingsPinned = Boolean(
+        channels?.translate?.source === 'configured'
+        && channels.translate.provider
+        && channels.translate.model,
+      )
+      const pinnedLabel = settingsPinned
+        ? (list.find((m) => m.provider === channels.translate.provider && m.model === channels.translate.model)?.name || channels.translate.model)
+        : ''
+      const pinnedRoute = settingsPinned ? { provider: channels.translate.provider, model: channels.translate.model } : null
       // 当前生效的模型：用户选了就用选的（必须在当前列表里），否则跟随 DSH 默认
       const selected = useMemo(() => {
         const parsed = parseKey(modelKeyState)
         if (!parsed) return null
         return list.find((m) => m.provider === parsed.provider && m.model === parsed.model) || null
       }, [modelKeyState, list])
-      const effective = selected || defaultRoute
+      const effective = pinnedRoute || selected || defaultRoute
 
       const canTranslate = source.trim().length > 0 && Boolean(effective) && status !== 'streaming'
       const hasText = Boolean(source.trim())
@@ -3281,7 +3296,7 @@ window.__ModuleLoader__.load({
         const text = source.trim()
         if (!text) return
         const to = resolveTarget(direction, source)
-        const route = selected || defaultRoute
+        const route = pinnedRoute || selected || defaultRoute
         if (!route) {
           setStatus('error')
           setError(t.noModels)
@@ -3778,7 +3793,9 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { className: 'qt-ffoot' },
-            h(ModelPicker, { groups, defaultRoute, value: modelKeyState, onChange: setModelKeyState, loading: modelsLoading, disabled: modelsMissing, t, skin: 'field' }),
+            settingsPinned
+              ? h('span', { className: 'qt-fmodel', title: `${t.model || '模型'} ${pinnedLabel}` }, `${t.model || '模型'} ${pinnedLabel}`)
+              : h(ModelPicker, { groups, defaultRoute, value: modelKeyState, onChange: setModelKeyState, loading: modelsLoading, disabled: modelsMissing, t, skin: 'field' }),
             h('span', { className: 'qt-spacer' }),
             h('button', { type: 'button', className: 'qt-flink qt-share-btn', disabled: !result || streaming, onClick: openShare }, t.share),
             h(
@@ -3960,15 +3977,17 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { className: 'qt-vfoot' },
-            h(ModelPicker, {
-              groups,
-              defaultRoute,
-              value: modelKeyState,
-              onChange: setModelKeyState,
-              loading: modelsLoading,
-              disabled: modelsMissing,
-              t,
-            }),
+            settingsPinned
+              ? h('span', { className: 'qt-sig', style: { fontSize: 12, opacity: 0.8 } }, `${t.model || '模型'} ${pinnedLabel}`)
+              : h(ModelPicker, {
+                  groups,
+                  defaultRoute,
+                  value: modelKeyState,
+                  onChange: setModelKeyState,
+                  loading: modelsLoading,
+                  disabled: modelsMissing,
+                  t,
+                }),
             cleanDone && !narrow ? h(Signature) : null,
             h('span', { className: 'qt-spacer' }),
             h(
@@ -4139,6 +4158,182 @@ window.__ModuleLoader__.load({
 
     /* ============================== 入口 ================================ */
 
+    // 插件后台设置页：两个独立模型通道 + OCR 优先开关
+    const SETTINGS_PACKAGE = 'dsh-quick-translate'
+    function QuickTranslateSettings({ form }) {
+      const snap = React.useSyncExternalStore(
+        React.useCallback((fn) => form.subscribe(fn), [form]),
+        React.useCallback(() => form.getSnapshot(), [form]),
+        React.useCallback(() => form.getSnapshot(), [form]),
+      )
+      const value = snap?.value || {}
+      const valueRef = useRef(value)
+      valueRef.current = value
+      const [models, setModels] = useState(EMPTY_LIST)
+      const [channels, setChannels] = useState(null)
+      const [loading, setLoading] = useState(false)
+      const [error, setError] = useState('')
+      const [saving, setSaving] = useState(false)
+      const [saveMsg, setSaveMsg] = useState('')
+      const [draft, setDraft] = useState(() => ({
+        translateProvider: value.translateProvider || '',
+        translateModel: value.translateModel || '',
+        imageProvider: value.imageProvider || '',
+        imageModel: value.imageModel || '',
+        ocrFirst: value.ocrFirst !== false,
+      }))
+      useEffect(() => {
+        setDraft({
+          translateProvider: value.translateProvider || '',
+          translateModel: value.translateModel || '',
+          imageProvider: value.imageProvider || '',
+          imageModel: value.imageModel || '',
+          ocrFirst: value.ocrFirst !== false,
+        })
+      }, [value.translateProvider, value.translateModel, value.imageProvider, value.imageModel, value.ocrFirst])
+      const dirty = draft.translateProvider !== (value.translateProvider || '')
+        || draft.translateModel !== (value.translateModel || '')
+        || draft.imageProvider !== (value.imageProvider || '')
+        || draft.imageModel !== (value.imageModel || '')
+        || draft.ocrFirst !== (value.ocrFirst !== false)
+
+      const load = useCallback(async () => {
+        setLoading(true)
+        setError('')
+        try {
+          const res = await fetch(`${API}/models?refresh=1`)
+          const data = await res.json()
+          if (!res.ok || !data.ok) throw new Error(data.message || '无法获取模型列表')
+          setModels(Array.isArray(data.models) ? data.models : EMPTY_LIST)
+          setChannels(data.channels || null)
+          const ch = data.channels || {}
+          const cur = valueRef.current
+          if (!cur.translateProvider && ch.translate?.source === 'configured' && ch.translate.provider && ch.translate.model) {
+            setDraft((prev) => ({ ...prev, translateProvider: ch.translate.provider, translateModel: ch.translate.model }))
+          }
+          if (!cur.imageProvider && ch.image?.source === 'configured' && ch.image.provider && ch.image.model) {
+            setDraft((prev) => ({ ...prev, imageProvider: ch.image.provider, imageModel: ch.image.model }))
+          }
+          if (cur.ocrFirst === undefined && typeof ch.ocrFirst === 'boolean') {
+            setDraft((prev) => ({ ...prev, ocrFirst: ch.ocrFirst }))
+          }
+        } catch (e) {
+          setError(String(e?.message || e))
+        } finally {
+          setLoading(false)
+        }
+      }, [])
+      useEffect(() => { load() }, [load])
+
+      const options = models.map((m) => ({
+        key: `${m.provider}::${m.model}`,
+        provider: m.provider,
+        model: m.model,
+        label: `${m.providerName || m.provider} / ${m.name || m.model}`,
+      }))
+      const activeKey = (provider, model) => (provider && model ? `${provider}::${model}` : '')
+      const selectValue = (fieldP, fieldM) => activeKey(draft[fieldP], draft[fieldM])
+      const setChannel = (key, fieldP, fieldM) => {
+        const found = options.find((o) => o.key === key)
+        setDraft((prev) => ({ ...prev, [fieldP]: found ? found.provider : '', [fieldM]: found ? found.model : '' }))
+        setSaveMsg('')
+      }
+      const save = async () => {
+        setSaving(true)
+        setSaveMsg('')
+        try {
+          const res = await fetch(`${API}/save-config`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(draft),
+          })
+          const data = await res.json()
+          if (!res.ok || !data.ok) throw new Error(data?.message || data?.error || `HTTP ${res.status}`)
+          await form.set('translateProvider', draft.translateProvider)
+          await form.set('translateModel', draft.translateModel)
+          await form.set('imageProvider', draft.imageProvider)
+          await form.set('imageModel', draft.imageModel)
+          await form.set('ocrFirst', draft.ocrFirst)
+          setChannels({ translate: data.translate, image: data.image, ocrFirst: data.ocrFirst })
+          setSaveMsg('已保存设置')
+        } catch (e) {
+          setSaveMsg('保存失败：' + String(e?.message || e))
+        } finally {
+          setSaving(false)
+        }
+      }
+      const disabled = snap?.writable === false || Boolean(snap?.saving)
+      const fieldStyle = {
+        display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 18,
+        fontSize: 13, color: 'var(--dsh-text-primary, #24292f)',
+      }
+      const selectStyle = {
+        width: '100%', maxWidth: 480, padding: '7px 10px', borderRadius: 6,
+        border: '1px solid var(--dsh-border, #d0d7de)',
+        background: 'var(--dsh-bg, transparent)',
+        color: 'var(--dsh-text-primary, #24292f)', fontSize: 13,
+      }
+      const descStyle = { fontSize: 12, opacity: 0.72, lineHeight: 1.5 }
+
+      return h('div', { style: { padding: '20px 24px', maxWidth: 720 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 } },
+          h('h3', { style: { margin: 0, fontSize: 16 } }, '快速翻译 · 模型通道设置'),
+          h('div', { style: { display: 'flex', gap: 8 } },
+            h('button', { type: 'button', disabled: loading, onClick: load, style: { padding: '5px 12px', borderRadius: 6, cursor: 'pointer' } },
+              loading ? '刷新中…' : '刷新模型'),
+            h('button', {
+              type: 'button',
+              disabled: disabled || saving || !dirty,
+              onClick: save,
+              style: {
+                padding: '5px 14px', borderRadius: 6, cursor: 'pointer',
+                background: 'var(--dsh-primary, #0969da)', color: '#fff', border: 'none',
+                opacity: disabled || saving || !dirty ? 0.5 : 1,
+              },
+            }, saving ? '保存中…' : '保存设置'),
+          ),
+        ),
+        error ? h('div', { style: { color: '#d1242f', fontSize: 12, marginBottom: 12 } }, error) : null,
+        saveMsg ? h('div', { style: { color: saveMsg.startsWith('保存失败') ? '#d1242f' : 'var(--dsh-text-secondary, #57606a)', fontSize: 12, marginBottom: 12 } }, saveMsg) : null,
+        h('div', { style: fieldStyle },
+          h('label', null, '常规翻译模型（文本翻译 + 图片识别后的文字翻译）'),
+          h('select', {
+            disabled,
+            value: selectValue('translateProvider', 'translateModel'),
+            onChange: (e) => setChannel(e.target.value, 'translateProvider', 'translateModel'),
+            style: selectStyle,
+          },
+            h('option', { value: '' }, '跟随 DSH 默认模型'),
+            options.map((o) => h('option', { key: o.key, value: o.key }, o.label)),
+          ),
+          h('div', { style: descStyle }, '当前生效：' + (channels?.translate ? `${channels.translate.provider || '?'} / ${channels.translate.model || '?'}${channels.translate.source === 'configured' ? '（后台设置）' : '（DSH 默认）'}` : '加载中')),
+        ),
+        h('div', { style: fieldStyle },
+          h('label', null, '图片识别模型（仅本机 OCR 失败时调用）'),
+          h('select', {
+            disabled,
+            value: selectValue('imageProvider', 'imageModel'),
+            onChange: (e) => setChannel(e.target.value, 'imageProvider', 'imageModel'),
+            style: selectStyle,
+          },
+            h('option', { value: '' }, '自动选择视觉模型'),
+            options.map((o) => h('option', { key: o.key, value: o.key }, o.label)),
+          ),
+          h('div', { style: descStyle }, '当前生效：' + (channels?.image?.provider ? `${channels.image.provider} / ${channels.image.model || '?'}${channels.image.source === 'configured' ? '（后台设置）' : ''}` : '自动选择视觉模型')),
+        ),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, fontSize: 13 } },
+          h('input', {
+            type: 'checkbox',
+            disabled,
+            checked: draft.ocrFirst,
+            onChange: (e) => { setDraft((prev) => ({ ...prev, ocrFirst: Boolean(e.target.checked) })); setSaveMsg('') },
+          }),
+          h('span', null, '截图优先本机 OCR 识别，OCR 失败才调用图片识别大模型'),
+        ),
+        h('div', { style: descStyle }, '截图流程：本机 OCR → （失败时）图片识别模型 → 常规翻译模型；文本翻译直接使用常规翻译模型。设置常规翻译模型后，翻译窗口的模型选择会自动隐藏。'),
+      )
+    }
+
     function apply(ctx) {
       ensureStyle()
       mountGlobalSelectionWatcher()
@@ -4169,8 +4364,18 @@ window.__ModuleLoader__.load({
           ShotDockButton,
         ),
       )
+
+      ctx.inject(['configForms'], (settingsCtx) => {
+        const form = settingsCtx.configForms.get(SETTINGS_PACKAGE)
+        settingsCtx.slots.inject('plugins.bundle.config', () =>
+          settingsCtx.slots.register(
+            { name: 'plugins.bundle.config', key: SETTINGS_PACKAGE },
+            () => h(QuickTranslateSettings, { form }),
+          ),
+        )
+      })
     }
 
-    return { apply, inject: ['slots'] }
+    return { apply, inject: ['slots', 'configForms'] }
   },
 })

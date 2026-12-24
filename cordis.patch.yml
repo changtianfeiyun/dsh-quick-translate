@@ -2,14 +2,3 @@
     - id: quick-translate
       name: 'dsh-quick-translate'
       client: client.js
-# builtin-bing-browserai 20261223-111958
-# browser-ai-lang-detect-fix 20261223-112542
-# browser-ai-timeout-progress 20261223-112935
-# browser-ai-detect-guard 20261223-113245
-# browser-ai-bing-fallback 20261223-113455
-# browser-ai-download-continue 20261223-113810
-# global-selection-watcher 20261223-115515
-# global-selection-watcher-reload 20261223-115950
-# global-selection-watcher-legacy 20261223-120215
-# selection-fab 20261223-123000
-# selection-fab-pref-migrate 20261223-123230
