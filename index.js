@@ -235,13 +235,18 @@ const OCR_SCRIPT = [
   'if (-not $engine) { $engine = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]::TryCreateFromLanguage([Windows.Globalization.Language,Windows.Globalization,ContentType=WindowsRuntime]::new("zh-Hans-CN")) }',
   'if (-not $engine) { exit 2 }',
   '$result = Await $engine.RecognizeAsync($bitmap) ([Windows.Media.Ocr.OcrResult,Windows.Media.Ocr,ContentType=WindowsRuntime])',
-  '$result.Text',
+  // 结果写 UTF-8 文件，不经 PowerShell 控制台输出：DSH 宿主下子进程 stdout 可能是 GBK/CP936，
+  // Node 按 UTF-8 解码会把中文变成 U+FFFD 乱码（且少量 ASCII 仍能通过 ocrUsable 校验）。
+  "[System.IO.File]::WriteAllText('__OUT_PATH__', [string]$result.Text, [System.Text.UTF8Encoding]::new($false))",
 ].join('\n')
 
 function normalizeOcrText(text) {
   return String(text || '')
     .replace(/\r/g, '')
     .replace(/([\u3400-\u9fff])\s+(?=[\u3400-\u9fff])/g, '$1')
+    // Windows OCR 会在汉字与中文标点之间插空格，折叠掉，避免把「家盈 ： 我」送进翻译
+    .replace(/([\u3400-\u9fff])\s+(?=[，。：；！？、""''（）《》【】])/g, '$1')
+    .replace(/([，。：；！？、""''（）《》【】])\s+(?=[\u3400-\u9fff])/g, '$1')
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
@@ -251,24 +256,38 @@ async function ocrImage(imageBase64) {
   const binary = Buffer.from(String(imageBase64 || '').replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, ''), 'base64')
   if (!binary.length) throw new Error('截图数据无效')
   if (binary.length > MAX_IMAGE_BYTES) throw new Error('截图太大，请缩小截图区域后重试')
-  const tmp = path.join(os.tmpdir(), 'dsh-qt-ocr-' + randomBytes(6).toString('hex') + '.png')
+  const id = 'dsh-qt-ocr-' + randomBytes(6).toString('hex')
+  const tmp = path.join(os.tmpdir(), id + '.png')
+  const out = path.join(os.tmpdir(), id + '.txt')
+  const ps1 = path.join(os.tmpdir(), id + '.ps1')
   await fs.writeFile(tmp, binary)
   try {
-    const script = OCR_SCRIPT.replace('__IMAGE_PATH__', tmp.replace(/'/g, "''"))
-    const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
+    const script = OCR_SCRIPT
+      .replace(/__IMAGE_PATH__/g, tmp.replace(/'/g, "''"))
+      .replace(/__OUT_PATH__/g, out.replace(/'/g, "''"))
+    // WinRT OCR 需要 STA；脚本以 UTF-16LE 落盘再 -File 执行，规避 -Command 参数引号与代码页问题。
+    await fs.writeFile(ps1, '\ufeff' + script, 'utf16le')
+    await execFileAsync('powershell.exe', ['-Sta', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1], {
       timeout: 20_000,
       maxBuffer: 512 * 1024,
       windowsHide: true,
     })
-    return normalizeOcrText(stdout)
+    return normalizeOcrText(await fs.readFile(out, 'utf8'))
   } finally {
     await fs.unlink(tmp).catch(() => {})
+    await fs.unlink(out).catch(() => {})
+    await fs.unlink(ps1).catch(() => {})
   }
 }
 
 function ocrUsable(text) {
   const clean = normalizeOcrText(text)
-  return clean.length >= 2 && /[\u3400-\u9fffA-Za-z0-9]/.test(clean) ? clean : ''
+  if (clean.length < 2 || !/[\u3400-\u9fffA-Za-z0-9]/.test(clean)) return ''
+  // 拒绝乱码 OCR（U+FFFD 或异常高的问号比例），让它回退到图片识别大模型而不是送进翻译。
+  const nonSpace = clean.replace(/\s/g, '')
+  const bad = (clean.match(/\uFFFD/g) || []).length + (clean.match(/[?？]/g) || []).length
+  if (bad > 0 && bad / Math.max(1, nonSpace.length) > 0.12) return ''
+  return clean
 }
 
 /** 给一个 promise 套上时限，超时就返回 fallback。 */
@@ -853,7 +872,7 @@ async function handleTranslateImage(ctx, req, res) {
   }
   // 客户端传来的是纯 base64 或 data:image/...;base64, 前缀都接受
   const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '') : ''
-  const target = body.target === 'en' ? 'en' : 'zh'
+  const target = body.target === 'auto' || !body.target ? 'auto' : body.target === 'en' ? 'en' : 'zh'
   const provider = typeof body.provider === 'string' ? body.provider : undefined
   const model = typeof body.model === 'string' ? body.model : undefined
   if (!imageBase64) return sendJson(res, 400, { ok: false, error: 'empty-image', message: '没有收到截图' })
@@ -872,7 +891,6 @@ async function handleTranslateImage(ctx, req, res) {
   })
   res.flushHeaders?.()
   const started = Date.now()
-  sseWrite(res, { type: 'meta', provider: provider ?? null, model: model ?? null })
 
   try {
     const onDelta = (channel, delta) => sseWrite(res, { type: 'delta', channel, text: delta })
@@ -905,12 +923,28 @@ async function handleTranslateImage(ctx, req, res) {
     // 3) 识别出的文字交给常规翻译通道（与文本翻译共用同一模型配置）
     const translateRoute = resolveTranslateRoute(ctx, provider, model)
     if (!translateRoute) throw new Error('还没有选择常规翻译模型，请在插件后台配置或在 DSH 设置里选择默认模型')
-    const translated = await translateWithLlm(
-      ctx,
-      { text: source, target, provider: translateRoute.provider, model: translateRoute.model },
-      (delta) => onDelta('translation', delta),
-      controller.signal,
-    )
+    // 自动方向下，按 OCR 文本汉字比例决定目标语言，避免 Bing 把中文翻成中文
+    const effectiveTarget = target === 'auto' ? (() => {
+      const sample = source.slice(0, 2000)
+      const han = (sample.match(/[\u3400-\u9fff]/g) || []).length
+      const latin = (sample.match(/[A-Za-z]/g) || []).length
+      return han >= 1 && han >= latin / 3 ? 'en' : 'zh'
+    })() : target
+    sseWrite(res, { type: 'meta', provider: provider ?? null, model: model ?? null, target: effectiveTarget })
+    let translated
+    if (translateRoute.provider === BUILTIN_PROVIDER && translateRoute.model === 'bing') {
+      const { text: bingText } = await translateWithBing({ text: source, target: effectiveTarget }, (delta) => onDelta('translation', delta), controller.signal)
+      translated = { text: bingText, truncated: false, route: translateRoute }
+    } else if (translateRoute.provider === BUILTIN_PROVIDER && translateRoute.model === 'browser-ai') {
+      throw new Error('浏览器 AI 翻译由客户端直接调用，请在插件后台配置常规翻译模型或改用 Bing 翻译')
+    } else {
+      translated = await translateWithLlm(
+        ctx,
+        { text: source, target: effectiveTarget, provider: translateRoute.provider, model: translateRoute.model },
+        (delta) => onDelta('translation', delta),
+        controller.signal,
+      )
+    }
     const { text, translation, truncated, route } = {
       text: translated.text,
       translation: translated.text,

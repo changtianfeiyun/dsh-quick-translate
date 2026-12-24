@@ -1,6 +1,6 @@
 {
   "name": "dsh-quick-translate",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "快速翻译 · DeepSeek Harness 插件：英译中 / 中译英，内置 Bing 与浏览器 AI 免费翻译，支持截图翻译、划词悬浮按钮翻译、取词翻译、窗口颜色自定义；流式输出，纸本 / 色场两套界面风格，可把译文做成分享卡片。",
   "keywords": [
     "dsh-plugin",
